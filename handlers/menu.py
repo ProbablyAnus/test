@@ -11,6 +11,7 @@ from handlers.keyboards import (
     back_keyboard,
     back_to_menu_keyboard,
     category_keyboard,
+    category_locked_keyboard,
     insufficient_keyboard,
     main_menu_keyboard,
     payment_keyboard,
@@ -30,6 +31,7 @@ from handlers.texts import (
     referral_text,
     topup_text,
     format_timedelta,
+    premium_required_text,
 )
 
 
@@ -48,12 +50,34 @@ async def _render_main_menu(callback: CallbackQuery) -> None:
     )
 
 
+async def _send_main_menu(callback: CallbackQuery) -> None:
+    runtime = ensure_runtime()
+    db = runtime.db
+    config = load_config()
+    profile = db.get_profile(callback.from_user.id)
+    is_admin = callback.from_user.id in config.admin_ids
+    await callback.bot.send_message(
+        chat_id=callback.from_user.id,
+        text=main_menu_text(profile.language, profile.first_name or callback.from_user.first_name or "Friend"),
+        reply_markup=main_menu_keyboard(profile.language, is_admin),
+    )
+
+
 @router.callback_query(F.data == CallbackData.BACK)
 async def handle_back(callback: CallbackQuery) -> None:
     runtime = ensure_runtime()
     runtime.state.awaiting_submission.pop(callback.from_user.id, None)
     runtime.state.awaiting_broadcast.pop(callback.from_user.id, None)
     await _render_main_menu(callback)
+    await callback.answer()
+
+
+@router.callback_query(F.data == CallbackData.CONTENT_BACK)
+async def handle_content_back(callback: CallbackQuery) -> None:
+    runtime = ensure_runtime()
+    runtime.state.awaiting_submission.pop(callback.from_user.id, None)
+    runtime.state.awaiting_broadcast.pop(callback.from_user.id, None)
+    await _send_main_menu(callback)
     await callback.answer()
 
 
@@ -266,17 +290,15 @@ async def handle_premium_buy(callback: CallbackQuery) -> None:
 async def handle_category(callback: CallbackQuery) -> None:
     runtime = ensure_runtime()
     db = runtime.db
-    config = load_config()
     profile = db.get_profile(callback.from_user.id)
-    if not profile.is_premium and profile.balance < 5:
+    if not profile.is_premium:
         await callback.message.edit_text(
-            insufficient_text(profile.language),
-            reply_markup=insufficient_keyboard(profile.language),
+            premium_required_text(profile.language),
+            reply_markup=category_locked_keyboard(profile.language),
         )
         await callback.answer()
         return
-    if not profile.is_premium:
-        db.update_balance(callback.from_user.id, -5)
+    config = load_config()
     await callback.message.edit_text(
         category_text(profile.language, False),
         reply_markup=category_keyboard(profile.language, config.categories),

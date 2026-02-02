@@ -26,6 +26,7 @@ class CallbackData:
     LANGUAGE_TOGGLE = "language_toggle"
     BACK = "back"
     BACK_MENU = "back_menu"
+    CONTENT_BACK = "content_back"
 
 
 def language_keyboard() -> InlineKeyboardMarkup:
@@ -42,10 +43,12 @@ def main_menu_keyboard(language: str, is_admin: bool) -> InlineKeyboardMarkup:
     if language == "en":
         builder.row(
             InlineKeyboardButton(text="👤 Profile", callback_data=CallbackData.PROFILE),
-            InlineKeyboardButton(text="🖼 Photo", callback_data=CallbackData.PHOTO),
         )
         builder.row(
+            InlineKeyboardButton(text="🖼 Photo", callback_data=CallbackData.PHOTO),
             InlineKeyboardButton(text="📹 Video", callback_data=CallbackData.VIDEO),
+        )
+        builder.row(
             InlineKeyboardButton(text="📂 Categories", callback_data=CallbackData.CATEGORY),
         )
         builder.row(
@@ -58,11 +61,13 @@ def main_menu_keyboard(language: str, is_admin: bool) -> InlineKeyboardMarkup:
         return builder.as_markup()
     builder.row(
         InlineKeyboardButton(text="👤 Профиль", callback_data=CallbackData.PROFILE),
-        InlineKeyboardButton(text="🖼 Фото", callback_data=CallbackData.PHOTO),
     )
     builder.row(
+        InlineKeyboardButton(text="🖼 Фото", callback_data=CallbackData.PHOTO),
         InlineKeyboardButton(text="📹 Видео", callback_data=CallbackData.VIDEO),
-        InlineKeyboardButton(text="📂Выбор категории", callback_data=CallbackData.CATEGORY),
+    )
+    builder.row(
+        InlineKeyboardButton(text="📂 Выбор категории", callback_data=CallbackData.CATEGORY),
     )
     builder.row(
         InlineKeyboardButton(text="💾 Предложка", callback_data=CallbackData.SUGGEST),
@@ -119,6 +124,8 @@ def profile_keyboard(language: str) -> InlineKeyboardMarkup:
         )
         builder.row(
             InlineKeyboardButton(text="👥 Referral", callback_data=CallbackData.REFERRAL),
+        )
+        builder.row(
             InlineKeyboardButton(text="🎁 Daily bonus", callback_data=CallbackData.BONUS),
         )
         toggle_text = "🇷🇺 Русский"
@@ -129,6 +136,8 @@ def profile_keyboard(language: str) -> InlineKeyboardMarkup:
         )
         builder.row(
             InlineKeyboardButton(text="👥 Реферальная система", callback_data=CallbackData.REFERRAL),
+        )
+        builder.row(
             InlineKeyboardButton(text="🎁 Ежедневный бонус", callback_data=CallbackData.BONUS),
         )
         toggle_text = "🇺🇲 English"
@@ -254,7 +263,7 @@ def content_nav_keyboard(language: str, content_type: str) -> InlineKeyboardMark
                 text=next_text,
                 callback_data=CallbackData.PHOTO if content_type == "photo" else CallbackData.VIDEO,
             ),
-            InlineKeyboardButton(text="🔙 Back", callback_data=CallbackData.BACK),
+            InlineKeyboardButton(text="🔙 Back", callback_data=CallbackData.CONTENT_BACK),
         )
         return builder.as_markup()
     next_text = "🖼 Фото" if content_type == "photo" else "📹 Видео"
@@ -263,7 +272,7 @@ def content_nav_keyboard(language: str, content_type: str) -> InlineKeyboardMark
             text=next_text,
             callback_data=CallbackData.PHOTO if content_type == "photo" else CallbackData.VIDEO,
         ),
-        InlineKeyboardButton(text="🔙 Назад", callback_data=CallbackData.BACK),
+        InlineKeyboardButton(text="🔙 Назад", callback_data=CallbackData.CONTENT_BACK),
     )
     return builder.as_markup()
 
@@ -291,6 +300,20 @@ def admin_keyboard(language: str) -> InlineKeyboardMarkup:
     text = "📢 Broadcast" if language == "en" else "📢 Рассылка"
     builder.row(
         InlineKeyboardButton(text=text, callback_data=CallbackData.ADMIN_BROADCAST),
+    )
+    builder.row(
+        InlineKeyboardButton(
+            text="🔙 Back" if language == "en" else "🔙 Назад",
+            callback_data=CallbackData.BACK,
+        )
+    )
+    return builder.as_markup()
+
+
+def category_locked_keyboard(language: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="⚜️ Premium", callback_data=CallbackData.PREMIUM),
     )
     builder.row(
         InlineKeyboardButton(
