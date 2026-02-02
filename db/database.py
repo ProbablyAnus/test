@@ -76,6 +76,7 @@ class Database:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 type TEXT NOT NULL,
                 file_id TEXT NOT NULL,
+                message_id INTEGER,
                 unique_hash TEXT UNIQUE,
                 category_id INTEGER
             )
@@ -105,6 +106,7 @@ class Database:
         self._ensure_column("users", "daily_bonus_last", "daily_bonus_last TEXT")
         self._ensure_column("content", "type", "type TEXT")
         self._ensure_column("content", "file_id", "file_id TEXT")
+        self._ensure_column("content", "message_id", "message_id INTEGER")
         self._ensure_column("content", "unique_hash", "unique_hash TEXT")
         self._ensure_column("content", "category_id", "category_id INTEGER")
         self._conn.execute(
@@ -274,26 +276,47 @@ class Database:
         )
         self._conn.commit()
 
-    def add_content(self, content_type: str, file_id: str, unique_hash: str) -> None:
+    def add_content(self, content_type: str, message_id: int, unique_hash: str) -> None:
         self._conn.execute(
-            "INSERT OR IGNORE INTO content (type, file_id, unique_hash) VALUES (?, ?, ?)",
-            (content_type, file_id, unique_hash),
+            "INSERT OR IGNORE INTO content (type, file_id, message_id, unique_hash) "
+            "VALUES (?, ?, ?, ?)",
+            (content_type, "", message_id, unique_hash),
         )
         self._conn.commit()
 
-    def get_random_content(self, content_type: str, category_id: int | None) -> sqlite3.Row | None:
+    def get_random_content(
+        self,
+        content_type: str,
+        category_id: int | None,
+        exclude_message_id: int | None = None,
+    ) -> sqlite3.Row | None:
+        conditions = ["type = ?", "message_id IS NOT NULL"]
+        params: list[object] = [content_type]
+        if category_id is not None:
+            conditions.append("category_id = ?")
+            params.append(category_id)
+        if exclude_message_id is not None:
+            conditions.append("message_id != ?")
+            params.append(exclude_message_id)
+        where = " AND ".join(conditions)
         if category_id is None:
             row = self._conn.execute(
-                "SELECT id, file_id FROM content WHERE type = ? ORDER BY RANDOM() LIMIT 1",
-                (content_type,),
+                f"SELECT id, message_id FROM content WHERE {where} ORDER BY RANDOM() LIMIT 1",
+                params,
             ).fetchone()
         else:
             row = self._conn.execute(
-                "SELECT id, file_id FROM content WHERE type = ? AND category_id = ? "
-                "ORDER BY RANDOM() LIMIT 1",
-                (content_type, category_id),
+                f"SELECT id, message_id FROM content WHERE {where} ORDER BY RANDOM() LIMIT 1",
+                params,
             ).fetchone()
         return row
+
+    def has_content_hash(self, unique_hash: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM content WHERE unique_hash = ? LIMIT 1",
+            (unique_hash,),
+        ).fetchone()
+        return row is not None
 
     def get_profile(self, user_id: int) -> UserProfile:
         row = self._conn.execute(

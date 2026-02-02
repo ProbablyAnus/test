@@ -174,12 +174,34 @@ def suggest_text(language: str) -> str:
 
 def suggest_uploaded_text(language: str, count: int) -> str:
     if language == "en":
-        return f"✅ Uploaded : {count}"
-    return f"✅ Загружено : {count}"
+        return (
+            "⏳ Content sent for review "
+            f"({count})\n\n"
+            "🔹 You can keep sending content or go back to the gallery"
+        )
+    return (
+        "⏳ Контент отправлен на проверку "
+        f"({count})\n\n"
+        "🔹 продолжайте отправку контента или возвращаетесь в галерею"
+    )
 
 
 def suggest_rejected_text(language: str) -> str:
     return "❌ Rejected" if language == "en" else "❌ Отклонено"
+
+
+def suggest_duplicate_text(language: str) -> str:
+    if language == "en":
+        return (
+            "⛔️ Content rejected\n\n"
+            "Reason: this content is already in the bot\n\n"
+            "🔹 You can keep sending content or go back to the gallery"
+        )
+    return (
+        "⛔️ Контент отклонен\n\n"
+        "Причина: данный контент уже есть в боте\n\n"
+        "🔹 продолжайте отправку контента или возвращаетесь в галерею"
+    )
 
 
 def insufficient_text(language: str) -> str:
@@ -196,6 +218,12 @@ def category_text(language: str, paid: bool) -> str:
     if language == "en":
         return "Select category:" if not paid else "Category selected!"
     return "Выберите категорию:" if not paid else "Категория выбрана!"
+
+
+def premium_required_text(language: str) -> str:
+    if language == "en":
+        return "Category selection is available only with Premium subscription."
+    return "Выбор категории доступен только с премиум подпиской."
 
 
 def admin_text(language: str, total: int, premium: int, content: int) -> str:

@@ -10,6 +10,7 @@ from bot.runtime import ensure_runtime
 from handlers.common import delete_incoming, replace_message
 from handlers.keyboards import (
     CallbackData,
+    back_keyboard,
     back_to_menu_keyboard,
     content_moderation_keyboard,
     content_nav_keyboard,
@@ -18,6 +19,7 @@ from handlers.keyboards import (
 from handlers.texts import (
     content_unavailable_text,
     insufficient_text,
+    suggest_duplicate_text,
     suggest_rejected_text,
     suggest_uploaded_text,
 )
@@ -37,6 +39,7 @@ async def _delete_media_later(bot, chat_id: int, message_id: int, delay: int = 3
 async def _send_content(callback: CallbackQuery, content_type: str) -> None:
     runtime = ensure_runtime()
     db = runtime.db
+    config = load_config()
     profile = db.get_profile(callback.from_user.id)
     cost = 0 if profile.is_premium else 1 if content_type == "photo" else 2
     if cost and profile.balance < cost:
@@ -46,8 +49,16 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         )
         await callback.answer()
         return
+    if not config.group_id:
+        await callback.message.edit_text(
+            content_unavailable_text(profile.language),
+            reply_markup=back_to_menu_keyboard(profile.language),
+        )
+        await callback.answer()
+        return
     category_id = runtime.state.selected_category.get(callback.from_user.id)
-    content = db.get_random_content(content_type, category_id)
+    last_sent = runtime.state.last_sent_content.get((callback.from_user.id, content_type))
+    content = db.get_random_content(content_type, category_id, exclude_message_id=last_sent)
     if not content:
         await callback.message.edit_text(
             content_unavailable_text(profile.language),
@@ -57,18 +68,13 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         return
     if cost:
         db.update_balance(callback.from_user.id, -cost)
-    if content_type == "photo":
-        sent = await callback.bot.send_photo(
-            chat_id=callback.from_user.id,
-            photo=content["file_id"],
-            reply_markup=content_nav_keyboard(profile.language, content_type),
-        )
-    else:
-        sent = await callback.bot.send_video(
-            chat_id=callback.from_user.id,
-            video=content["file_id"],
-            reply_markup=content_nav_keyboard(profile.language, content_type),
-        )
+    sent = await callback.bot.copy_message(
+        chat_id=callback.from_user.id,
+        from_chat_id=config.group_id,
+        message_id=content["message_id"],
+        reply_markup=content_nav_keyboard(profile.language, content_type),
+    )
+    runtime.state.last_sent_content[(callback.from_user.id, content_type)] = content["message_id"]
     if not profile.is_premium:
         asyncio.create_task(_delete_media_later(callback.bot, sent.chat.id, sent.message_id))
     await callback.answer()
@@ -102,20 +108,29 @@ async def handle_photo(message: Message) -> None:
             reply_markup=back_to_menu_keyboard(db.get_language(message.from_user.id)),
         )
         return
+    language = db.get_language(message.from_user.id)
+    if db.has_content_hash(photo.file_unique_id):
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            suggest_duplicate_text(language),
+            reply_markup=back_keyboard(language),
+        )
+        return
     submission_id = db.add_submission(
         user_id=message.from_user.id,
         content_type="photo",
         file_id=photo.file_id,
         unique_hash=photo.file_unique_id,
     )
-    language = db.get_language(message.from_user.id)
     if submission_id is None:
         runtime.state.awaiting_submission[message.from_user.id] = False
         await replace_message(
             message.bot,
             message.from_user.id,
             suggest_rejected_text(language),
-            reply_markup=back_to_menu_keyboard(language),
+            reply_markup=back_keyboard(language),
         )
         return
     await message.bot.send_photo(
@@ -130,7 +145,7 @@ async def handle_photo(message: Message) -> None:
         message.bot,
         message.from_user.id,
         suggest_uploaded_text(language, count),
-        reply_markup=back_to_menu_keyboard(language),
+        reply_markup=back_keyboard(language),
     )
 
 
@@ -152,13 +167,22 @@ async def handle_video(message: Message) -> None:
             reply_markup=back_to_menu_keyboard(db.get_language(message.from_user.id)),
         )
         return
+    language = db.get_language(message.from_user.id)
+    if db.has_content_hash(video.file_unique_id):
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            suggest_duplicate_text(language),
+            reply_markup=back_keyboard(language),
+        )
+        return
     if video.duration < 30:
-        language = db.get_language(message.from_user.id)
         await replace_message(
             message.bot,
             message.from_user.id,
             suggest_rejected_text(language),
-            reply_markup=back_to_menu_keyboard(language),
+            reply_markup=back_keyboard(language),
         )
         runtime.state.awaiting_submission[message.from_user.id] = False
         return
@@ -168,14 +192,13 @@ async def handle_video(message: Message) -> None:
         file_id=video.file_id,
         unique_hash=video.file_unique_id,
     )
-    language = db.get_language(message.from_user.id)
     if submission_id is None:
         runtime.state.awaiting_submission[message.from_user.id] = False
         await replace_message(
             message.bot,
             message.from_user.id,
             suggest_rejected_text(language),
-            reply_markup=back_to_menu_keyboard(language),
+            reply_markup=back_keyboard(language),
         )
         return
     await message.bot.send_video(
@@ -190,7 +213,7 @@ async def handle_video(message: Message) -> None:
         message.bot,
         message.from_user.id,
         suggest_uploaded_text(language, count),
-        reply_markup=back_to_menu_keyboard(language),
+        reply_markup=back_keyboard(language),
     )
 
 
@@ -243,9 +266,9 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
     db.set_submission_status(int(submission_id), "approved")
     new_balance = db.update_balance(int(user_id), reward)
     if callback.message.photo:
-        db.add_content(content_type, callback.message.photo[-1].file_id, callback.message.photo[-1].file_unique_id)
+        db.add_content(content_type, callback.message.message_id, callback.message.photo[-1].file_unique_id)
     if callback.message.video:
-        db.add_content(content_type, callback.message.video.file_id, callback.message.video.file_unique_id)
+        db.add_content(content_type, callback.message.message_id, callback.message.video.file_unique_id)
     await callback.message.edit_caption(
         caption=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
     )
