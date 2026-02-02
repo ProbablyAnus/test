@@ -1,11 +1,10 @@
 from aiogram import Bot
 
-from bot.runtime import runtime
+from bot.runtime import ensure_runtime
 
 
 async def replace_message(bot: Bot, user_id: int, text: str, reply_markup=None) -> int:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     last_message_id = runtime.state.get_last(user_id)
     if last_message_id:
         try:
