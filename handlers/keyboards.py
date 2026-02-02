@@ -18,6 +18,7 @@ class CallbackData:
     VIDEO = "video"
     CATEGORY = "category"
     CATEGORY_SELECT = "category_select"
+    CATEGORY_RESET = "category_reset"
     SUGGEST = "suggest"
     ADMIN = "admin"
     ADMIN_BROADCAST = "admin_broadcast"
@@ -277,14 +278,22 @@ def content_nav_keyboard(language: str, content_type: str) -> InlineKeyboardMark
     return builder.as_markup()
 
 
-def category_keyboard(language: str, categories: dict[int, str]) -> InlineKeyboardMarkup:
+def category_keyboard(
+    language: str, categories: dict[int, str], selected_category: int | None
+) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for category_id, name in categories.items():
+        text = f"✅ {name}" if category_id == selected_category else name
         builder.row(
             InlineKeyboardButton(
-                text=name,
+                text=text,
                 callback_data=f"{CallbackData.CATEGORY_SELECT}:{category_id}",
             )
+        )
+    if selected_category is not None:
+        reset_text = "♻️ Reset" if language == "en" else "♻️ Сбросить"
+        builder.row(
+            InlineKeyboardButton(text=reset_text, callback_data=CallbackData.CATEGORY_RESET),
         )
     builder.row(
         InlineKeyboardButton(

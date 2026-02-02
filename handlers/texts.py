@@ -214,10 +214,17 @@ def content_unavailable_text(language: str) -> str:
     )
 
 
-def category_text(language: str, paid: bool) -> str:
+def category_text(language: str, paid: bool, selected_name: str | None = None) -> str:
+    selected_line = ""
+    if selected_name:
+        selected_line = (
+            f"\nSelected: {selected_name}" if language == "en" else f"\nВыбрана: {selected_name}"
+        )
     if language == "en":
-        return "Select category:" if not paid else "Category selected!"
-    return "Выберите категорию:" if not paid else "Категория выбрана!"
+        base = "Select category:" if not paid else "Category selected!"
+    else:
+        base = "Выберите категорию:" if not paid else "Категория выбрана!"
+    return f"{base}{selected_line}" if selected_line else base
 
 
 def premium_required_text(language: str) -> str:
