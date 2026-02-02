@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 
 def _parse_admin_ids(raw: str) -> list[int]:
@@ -56,8 +57,41 @@ def _parse_premium_days(raw: str) -> list[int]:
     return [int(item.strip()) for item in raw.split(",") if item.strip()]
 
 
+def _strip_quotes(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return value[1:-1]
+    return value
+
+
+def _load_env_file(path: Path) -> None:
+    if not path.exists() or not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", maxsplit=1)
+        key = key.strip()
+        value = _strip_quotes(value.strip())
+        if not key or key in os.environ:
+            continue
+        os.environ[key] = value
+
+
+def _load_env_files() -> None:
+    project_root = Path(__file__).resolve().parents[1]
+    candidates = [Path.cwd() / ".env", project_root / ".env"]
+    for path in candidates:
+        _load_env_file(path)
+
+
 
 def load_config() -> BotConfig:
+    _load_env_files()
     token = os.environ.get("BOT_TOKEN", "")
     group_id = int(os.environ.get("GROUP_ID", "0"))
     admin_ids = _parse_admin_ids(os.environ.get("ADMIN_IDS", ""))
