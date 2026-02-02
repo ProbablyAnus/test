@@ -1,13 +1,88 @@
+from __future__ import annotations
+
+import asyncio
+
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from bot.config import load_config
 from bot.runtime import runtime
 from handlers.common import delete_incoming, replace_message
-from handlers.keyboards import CallbackData, content_moderation_keyboard
+from handlers.keyboards import (
+    CallbackData,
+    back_to_menu_keyboard,
+    content_moderation_keyboard,
+    content_nav_keyboard,
+    insufficient_keyboard,
+)
+from handlers.texts import (
+    content_unavailable_text,
+    insufficient_text,
+    suggest_rejected_text,
+    suggest_uploaded_text,
+)
 
 
 router = Router()
+
+
+async def _delete_media_later(bot, chat_id: int, message_id: int, delay: int = 300) -> None:
+    await asyncio.sleep(delay)
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=message_id)
+    except Exception:
+        return
+
+
+async def _send_content(callback: CallbackQuery, content_type: str) -> None:
+    if runtime is None:
+        raise RuntimeError("Runtime is not initialized")
+    db = runtime.db
+    profile = db.get_profile(callback.from_user.id)
+    cost = 0 if profile.is_premium else 1 if content_type == "photo" else 2
+    if cost and profile.balance < cost:
+        await callback.message.edit_text(
+            insufficient_text(profile.language),
+            reply_markup=insufficient_keyboard(profile.language),
+        )
+        await callback.answer()
+        return
+    category_id = runtime.state.selected_category.get(callback.from_user.id)
+    content = db.get_random_content(content_type, category_id)
+    if not content:
+        await callback.message.edit_text(
+            content_unavailable_text(profile.language),
+            reply_markup=back_to_menu_keyboard(profile.language),
+        )
+        await callback.answer()
+        return
+    if cost:
+        db.update_balance(callback.from_user.id, -cost)
+    if content_type == "photo":
+        sent = await callback.bot.send_photo(
+            chat_id=callback.from_user.id,
+            photo=content["file_id"],
+            reply_markup=content_nav_keyboard(profile.language, content_type),
+        )
+    else:
+        sent = await callback.bot.send_video(
+            chat_id=callback.from_user.id,
+            video=content["file_id"],
+            reply_markup=content_nav_keyboard(profile.language, content_type),
+        )
+    if not profile.is_premium:
+        asyncio.create_task(_delete_media_later(callback.bot, sent.chat.id, sent.message_id))
+    await callback.answer()
+
+
+@router.callback_query(F.data == CallbackData.PHOTO)
+async def handle_photo_request(callback: CallbackQuery) -> None:
+    await _send_content(callback, "photo")
+
+
+@router.callback_query(F.data == CallbackData.VIDEO)
+async def handle_video_request(callback: CallbackQuery) -> None:
+    await _send_content(callback, "video")
 
 
 @router.message(F.photo)
@@ -17,23 +92,39 @@ async def handle_photo(message: Message) -> None:
     db = runtime.db
     config = load_config()
     photo = message.photo[-1]
-    content_id = db.add_content(
-        user_id=message.from_user.id,
-        unique_id=photo.file_unique_id,
-        file_id=photo.file_id,
-        content_type="photo",
-    )
     await delete_incoming(message.bot, message.chat.id, message.message_id)
-    if content_id is None:
-        await replace_message(message.bot, message.from_user.id, "Контент уже загружен ранее.")
+    if not runtime.state.awaiting_submission.get(message.from_user.id):
+        return
+    submission_id = db.add_submission(
+        user_id=message.from_user.id,
+        content_type="photo",
+        file_id=photo.file_id,
+        unique_hash=photo.file_unique_id,
+    )
+    language = db.get_language(message.from_user.id)
+    if submission_id is None:
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            suggest_rejected_text(language),
+            reply_markup=back_to_menu_keyboard(language),
+        )
         return
     await message.bot.send_photo(
         chat_id=config.group_id,
         photo=photo.file_id,
-        caption=f"Контент от {message.from_user.id}",
-        reply_markup=content_moderation_keyboard(content_id, message.from_user.id),
+        caption=f"ID: {message.from_user.id}\nТип: photo",
+        reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "photo"),
     )
-    await replace_message(message.bot, message.from_user.id, "Контент отправлен на модерацию.")
+    runtime.state.awaiting_submission[message.from_user.id] = False
+    count = db.count_user_submissions(message.from_user.id)
+    await replace_message(
+        message.bot,
+        message.from_user.id,
+        suggest_uploaded_text(language, count),
+        reply_markup=back_to_menu_keyboard(language),
+    )
 
 
 @router.message(F.video)
@@ -43,36 +134,87 @@ async def handle_video(message: Message) -> None:
     db = runtime.db
     config = load_config()
     video = message.video
-    content_id = db.add_content(
-        user_id=message.from_user.id,
-        unique_id=video.file_unique_id,
-        file_id=video.file_id,
-        content_type="video",
-    )
     await delete_incoming(message.bot, message.chat.id, message.message_id)
-    if content_id is None:
-        await replace_message(message.bot, message.from_user.id, "Контент уже загружен ранее.")
+    if not runtime.state.awaiting_submission.get(message.from_user.id):
+        return
+    if video.duration < 30:
+        language = db.get_language(message.from_user.id)
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            suggest_rejected_text(language),
+            reply_markup=back_to_menu_keyboard(language),
+        )
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        return
+    submission_id = db.add_submission(
+        user_id=message.from_user.id,
+        content_type="video",
+        file_id=video.file_id,
+        unique_hash=video.file_unique_id,
+    )
+    language = db.get_language(message.from_user.id)
+    if submission_id is None:
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            suggest_rejected_text(language),
+            reply_markup=back_to_menu_keyboard(language),
+        )
         return
     await message.bot.send_video(
         chat_id=config.group_id,
         video=video.file_id,
-        caption=f"Контент от {message.from_user.id}",
-        reply_markup=content_moderation_keyboard(content_id, message.from_user.id),
+        caption=f"ID: {message.from_user.id}\nТип: video",
+        reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "video"),
     )
-    await replace_message(message.bot, message.from_user.id, "Контент отправлен на модерацию.")
+    runtime.state.awaiting_submission[message.from_user.id] = False
+    count = db.count_user_submissions(message.from_user.id)
+    await replace_message(
+        message.bot,
+        message.from_user.id,
+        suggest_uploaded_text(language, count),
+        reply_markup=back_to_menu_keyboard(language),
+    )
 
 
 @router.message(F.text)
-async def handle_suggestion(message: Message) -> None:
-    if message.text.startswith("/"):
-        return
+async def handle_text(message: Message) -> None:
+    if runtime is None:
+        raise RuntimeError("Runtime is not initialized")
     config = load_config()
+    if message.text.startswith("/"):
+        await delete_incoming(message.bot, message.chat.id, message.message_id)
+        return
     await delete_incoming(message.bot, message.chat.id, message.message_id)
-    await message.bot.send_message(
-        chat_id=config.group_id,
-        text=f"Предложение от {message.from_user.id}:\n{message.text}",
-    )
-    await replace_message(message.bot, message.from_user.id, "Предложение отправлено на модерацию.")
+    if runtime.state.awaiting_broadcast.get(message.from_user.id):
+        runtime.state.awaiting_broadcast[message.from_user.id] = False
+        if message.from_user.id not in config.admin_ids:
+            return
+        sent = 0
+        for user_id in runtime.db.list_users():
+            try:
+                await message.bot.send_message(chat_id=user_id, text=message.text)
+                sent += 1
+            except Exception:
+                continue
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            f"✅ Sent: {sent}",
+            reply_markup=back_to_menu_keyboard(runtime.db.get_language(message.from_user.id)),
+        )
+        return
+    if runtime.state.awaiting_submission.get(message.from_user.id):
+        language = runtime.db.get_language(message.from_user.id)
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            suggest_rejected_text(language),
+            reply_markup=back_to_menu_keyboard(language),
+        )
+        runtime.state.awaiting_submission[message.from_user.id] = False
 
 
 @router.callback_query(F.data.startswith(f"{CallbackData.CONTENT_APPROVE}:"))
@@ -80,11 +222,16 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
     if runtime is None:
         raise RuntimeError("Runtime is not initialized")
     db = runtime.db
-    _, content_id, user_id = callback.data.split(":")
-    db.set_content_status(int(content_id), "approved")
-    new_balance = db.update_balance(int(user_id), 5)
+    _, submission_id, user_id, content_type = callback.data.split(":")
+    reward = 1 if content_type == "photo" else 3
+    db.set_submission_status(int(submission_id), "approved")
+    new_balance = db.update_balance(int(user_id), reward)
+    if callback.message.photo:
+        db.add_content(content_type, callback.message.photo[-1].file_id, callback.message.photo[-1].file_unique_id)
+    if callback.message.video:
+        db.add_content(content_type, callback.message.video.file_id, callback.message.video.file_unique_id)
     await callback.message.edit_caption(
-        caption=f"Контент принят. Начислено 5 💎. Баланс: {new_balance} 💎"
+        caption=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
     )
     await callback.answer("Начислено")
 
@@ -94,8 +241,8 @@ async def handle_content_reject(callback: CallbackQuery) -> None:
     if runtime is None:
         raise RuntimeError("Runtime is not initialized")
     db = runtime.db
-    _, content_id, _user_id = callback.data.split(":")
-    db.set_content_status(int(content_id), "rejected")
+    _, submission_id, _user_id = callback.data.split(":")
+    db.set_submission_status(int(submission_id), "rejected")
     if callback.message.caption:
         await callback.message.edit_caption(caption="Контент отклонен.")
     else:

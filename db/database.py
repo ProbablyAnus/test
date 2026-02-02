@@ -11,11 +11,21 @@ DB_PATH = Path("/workspace/test/db/bot.sqlite3")
 @dataclass(frozen=True)
 class UserProfile:
     user_id: int
+    first_name: str
     language: str
     balance: int
+    is_premium: bool
     premium_until: str | None
-    referrals: int
-    last_bonus_at: str | None
+    ref_count: int
+    ref_earned: int
+    ref_notify: bool
+    daily_bonus_last: str | None
+
+
+@dataclass(frozen=True)
+class BonusStatus:
+    can_claim: bool
+    remaining_seconds: int
 
 
 class Database:
@@ -27,49 +37,29 @@ class Database:
     def close(self) -> None:
         self._conn.close()
 
+    def _ensure_column(self, table: str, column: str, definition: str) -> None:
+        columns = {
+            row[1]
+            for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column not in columns:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+
     def init(self) -> None:
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
                 user_id INTEGER PRIMARY KEY,
+                first_name TEXT,
                 language TEXT DEFAULT 'ru',
-                created_at TEXT NOT NULL
-            )
-            """
-        )
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS balances (
-                user_id INTEGER PRIMARY KEY,
-                amount INTEGER NOT NULL DEFAULT 0,
-                updated_at TEXT NOT NULL
-            )
-            """
-        )
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS referrals (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                referrer_id INTEGER NOT NULL,
-                referred_id INTEGER NOT NULL,
-                created_at TEXT NOT NULL,
-                UNIQUE(referrer_id, referred_id)
-            )
-            """
-        )
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS bonuses (
-                user_id INTEGER PRIMARY KEY,
-                last_claim_at TEXT
-            )
-            """
-        )
-        self._conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS premium (
-                user_id INTEGER PRIMARY KEY,
-                until_at TEXT
+                balance INTEGER NOT NULL DEFAULT 0,
+                is_premium INTEGER NOT NULL DEFAULT 0,
+                premium_until TEXT,
+                referrer_id INTEGER,
+                ref_count INTEGER NOT NULL DEFAULT 0,
+                ref_earned INTEGER NOT NULL DEFAULT 0,
+                ref_notify INTEGER NOT NULL DEFAULT 0,
+                daily_bonus_last TEXT
             )
             """
         )
@@ -77,161 +67,286 @@ class Database:
             """
             CREATE TABLE IF NOT EXISTS content (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                unique_id TEXT NOT NULL,
+                type TEXT NOT NULL,
                 file_id TEXT NOT NULL,
-                content_type TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                created_at TEXT NOT NULL,
-                UNIQUE(unique_id)
+                unique_hash TEXT UNIQUE,
+                category_id INTEGER
             )
             """
         )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS submissions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                type TEXT NOT NULL,
+                file_id TEXT NOT NULL,
+                unique_hash TEXT UNIQUE,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        self._ensure_column("users", "first_name", "first_name TEXT")
+        self._ensure_column("users", "balance", "balance INTEGER NOT NULL DEFAULT 0")
+        self._ensure_column("users", "is_premium", "is_premium INTEGER NOT NULL DEFAULT 0")
+        self._ensure_column("users", "premium_until", "premium_until TEXT")
+        self._ensure_column("users", "referrer_id", "referrer_id INTEGER")
+        self._ensure_column("users", "ref_count", "ref_count INTEGER NOT NULL DEFAULT 0")
+        self._ensure_column("users", "ref_earned", "ref_earned INTEGER NOT NULL DEFAULT 0")
+        self._ensure_column("users", "ref_notify", "ref_notify INTEGER NOT NULL DEFAULT 0")
+        self._ensure_column("users", "daily_bonus_last", "daily_bonus_last TEXT")
+        self._ensure_column("content", "type", "type TEXT")
+        self._ensure_column("content", "file_id", "file_id TEXT")
+        self._ensure_column("content", "unique_hash", "unique_hash TEXT")
+        self._ensure_column("content", "category_id", "category_id INTEGER")
+        self._conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS content_unique_hash ON content(unique_hash)"
+        )
+        self._conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS submissions_unique_hash ON submissions(unique_hash)"
+        )
         self._conn.commit()
 
-    def ensure_user(self, user_id: int, language: str = "ru") -> None:
-        now = datetime.utcnow().isoformat()
+    def ensure_user(self, user_id: int, first_name: str | None, language: str = "ru") -> None:
         self._conn.execute(
-            "INSERT OR IGNORE INTO users (user_id, language, created_at) VALUES (?, ?, ?)",
-            (user_id, language, now),
+            "INSERT OR IGNORE INTO users (user_id, first_name, language) VALUES (?, ?, ?)",
+            (user_id, first_name, language),
         )
-        self._conn.execute(
-            "INSERT OR IGNORE INTO balances (user_id, amount, updated_at) VALUES (?, 0, ?)",
-            (user_id, now),
-        )
-        self._conn.execute(
-            "INSERT OR IGNORE INTO bonuses (user_id, last_claim_at) VALUES (?, NULL)",
-            (user_id,),
-        )
-        self._conn.execute(
-            "INSERT OR IGNORE INTO premium (user_id, until_at) VALUES (?, NULL)",
-            (user_id,),
-        )
+        if first_name:
+            self._conn.execute(
+                "UPDATE users SET first_name = ? WHERE user_id = ?",
+                (first_name, user_id),
+            )
         self._conn.commit()
 
     def set_language(self, user_id: int, language: str) -> None:
         self._conn.execute("UPDATE users SET language = ? WHERE user_id = ?", (language, user_id))
         self._conn.commit()
 
-    def add_referral(self, referrer_id: int, referred_id: int) -> bool:
-        now = datetime.utcnow().isoformat()
-        cursor = self._conn.execute(
-            "INSERT OR IGNORE INTO referrals (referrer_id, referred_id, created_at) VALUES (?, ?, ?)",
-            (referrer_id, referred_id, now),
-        )
-        self._conn.commit()
-        return cursor.rowcount > 0
-
-    def count_referrals(self, user_id: int) -> int:
+    def get_language(self, user_id: int) -> str:
         row = self._conn.execute(
-            "SELECT COUNT(*) AS total FROM referrals WHERE referrer_id = ?",
+            "SELECT language FROM users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
-        return int(row["total"]) if row else 0
+        return row["language"] if row else "ru"
 
     def get_balance(self, user_id: int) -> int:
         row = self._conn.execute(
-            "SELECT amount FROM balances WHERE user_id = ?",
+            "SELECT balance FROM users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
-        return int(row["amount"]) if row else 0
+        return int(row["balance"]) if row else 0
 
     def update_balance(self, user_id: int, delta: int) -> int:
-        now = datetime.utcnow().isoformat()
         self._conn.execute(
-            "UPDATE balances SET amount = amount + ?, updated_at = ? WHERE user_id = ?",
-            (delta, now, user_id),
+            "UPDATE users SET balance = balance + ? WHERE user_id = ?",
+            (delta, user_id),
         )
         self._conn.commit()
         return self.get_balance(user_id)
 
     def has_premium(self, user_id: int) -> bool:
         row = self._conn.execute(
-            "SELECT until_at FROM premium WHERE user_id = ?",
+            "SELECT is_premium, premium_until FROM users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
-        if not row or row["until_at"] is None:
+        if not row:
             return False
-        return datetime.fromisoformat(row["until_at"]) > datetime.utcnow()
+        if not row["premium_until"]:
+            return bool(row["is_premium"])
+        until = datetime.fromisoformat(row["premium_until"])
+        if until <= datetime.utcnow():
+            self._conn.execute(
+                "UPDATE users SET is_premium = 0, premium_until = NULL WHERE user_id = ?",
+                (user_id,),
+            )
+            self._conn.commit()
+            return False
+        return True
 
-    def extend_premium(self, user_id: int, days: int) -> str:
+    def set_premium(self, user_id: int, days: int) -> str:
         now = datetime.utcnow()
         row = self._conn.execute(
-            "SELECT until_at FROM premium WHERE user_id = ?",
+            "SELECT premium_until FROM users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
         current_until = None
-        if row and row["until_at"]:
-            current_until = datetime.fromisoformat(row["until_at"])
+        if row and row["premium_until"]:
+            current_until = datetime.fromisoformat(row["premium_until"])
         base = current_until if current_until and current_until > now else now
         new_until = base + timedelta(days=days)
         self._conn.execute(
-            "UPDATE premium SET until_at = ? WHERE user_id = ?",
+            "UPDATE users SET is_premium = 1, premium_until = ? WHERE user_id = ?",
             (new_until.isoformat(), user_id),
         )
         self._conn.commit()
         return new_until.isoformat()
 
-    def can_claim_bonus(self, user_id: int) -> bool:
+    def add_referral(self, referrer_id: int, referred_id: int, reward: int) -> bool:
         row = self._conn.execute(
-            "SELECT last_claim_at FROM bonuses WHERE user_id = ?",
+            "SELECT referrer_id FROM users WHERE user_id = ?",
+            (referred_id,),
+        ).fetchone()
+        if row and row["referrer_id"]:
+            return False
+        self._conn.execute(
+            "UPDATE users SET referrer_id = ? WHERE user_id = ?",
+            (referrer_id, referred_id),
+        )
+        self._conn.execute(
+            "UPDATE users SET ref_count = ref_count + 1, ref_earned = ref_earned + ?, "
+            "balance = balance + ? WHERE user_id = ?",
+            (reward, reward, referrer_id),
+        )
+        self._conn.commit()
+        return True
+
+    def toggle_ref_notify(self, user_id: int) -> bool:
+        row = self._conn.execute(
+            "SELECT ref_notify FROM users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
-        if not row or row["last_claim_at"] is None:
-            return True
-        last_claim = datetime.fromisoformat(row["last_claim_at"])
-        return datetime.utcnow() - last_claim >= timedelta(days=1)
+        current = int(row["ref_notify"]) if row else 0
+        new_value = 0 if current == 1 else 1
+        self._conn.execute(
+            "UPDATE users SET ref_notify = ? WHERE user_id = ?",
+            (new_value, user_id),
+        )
+        self._conn.commit()
+        return bool(new_value)
+
+    def get_bonus_status(self, user_id: int) -> BonusStatus:
+        row = self._conn.execute(
+            "SELECT daily_bonus_last FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row or not row["daily_bonus_last"]:
+            return BonusStatus(can_claim=True, remaining_seconds=0)
+        last_claim = datetime.fromisoformat(row["daily_bonus_last"])
+        next_claim = last_claim + timedelta(days=1)
+        remaining = int((next_claim - datetime.utcnow()).total_seconds())
+        if remaining <= 0:
+            return BonusStatus(can_claim=True, remaining_seconds=0)
+        return BonusStatus(can_claim=False, remaining_seconds=remaining)
 
     def claim_bonus(self, user_id: int, amount: int) -> int:
         now = datetime.utcnow().isoformat()
         self._conn.execute(
-            "UPDATE bonuses SET last_claim_at = ? WHERE user_id = ?",
+            "UPDATE users SET daily_bonus_last = ? WHERE user_id = ?",
             (now, user_id),
         )
         self._conn.commit()
         return self.update_balance(user_id, amount)
 
-    def add_content(self, user_id: int, unique_id: str, file_id: str, content_type: str) -> int | None:
+    def add_submission(
+        self, user_id: int, content_type: str, file_id: str, unique_hash: str
+    ) -> int | None:
         now = datetime.utcnow().isoformat()
         cursor = self._conn.execute(
-            "INSERT OR IGNORE INTO content (user_id, unique_id, file_id, content_type, created_at) VALUES (?, ?, ?, ?, ?)",
-            (user_id, unique_id, file_id, content_type, now),
+            "INSERT OR IGNORE INTO submissions (user_id, type, file_id, unique_hash, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, content_type, file_id, unique_hash, now),
         )
         self._conn.commit()
         if cursor.rowcount == 0:
             return None
         return int(cursor.lastrowid)
 
-    def set_content_status(self, content_id: int, status: str) -> None:
-        self._conn.execute("UPDATE content SET status = ? WHERE id = ?", (status, content_id))
+    def count_user_submissions(self, user_id: int) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS total FROM submissions WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        return int(row["total"]) if row else 0
+
+    def set_submission_status(self, submission_id: int, status: str) -> None:
+        self._conn.execute(
+            "UPDATE submissions SET status = ? WHERE id = ?",
+            (status, submission_id),
+        )
         self._conn.commit()
 
+    def add_content(self, content_type: str, file_id: str, unique_hash: str) -> None:
+        self._conn.execute(
+            "INSERT OR IGNORE INTO content (type, file_id, unique_hash) VALUES (?, ?, ?)",
+            (content_type, file_id, unique_hash),
+        )
+        self._conn.commit()
+
+    def get_random_content(self, content_type: str, category_id: int | None) -> sqlite3.Row | None:
+        if category_id is None:
+            row = self._conn.execute(
+                "SELECT id, file_id FROM content WHERE type = ? ORDER BY RANDOM() LIMIT 1",
+                (content_type,),
+            ).fetchone()
+        else:
+            row = self._conn.execute(
+                "SELECT id, file_id FROM content WHERE type = ? AND category_id = ? "
+                "ORDER BY RANDOM() LIMIT 1",
+                (content_type, category_id),
+            ).fetchone()
+        return row
+
     def get_profile(self, user_id: int) -> UserProfile:
-        user = self._conn.execute(
-            "SELECT language FROM users WHERE user_id = ?",
+        row = self._conn.execute(
+            "SELECT * FROM users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
-        balance = self.get_balance(user_id)
-        premium = self._conn.execute(
-            "SELECT until_at FROM premium WHERE user_id = ?",
-            (user_id,),
-        ).fetchone()
-        bonus = self._conn.execute(
-            "SELECT last_claim_at FROM bonuses WHERE user_id = ?",
-            (user_id,),
-        ).fetchone()
-        referrals = self.count_referrals(user_id)
+        if not row:
+            return UserProfile(
+                user_id=user_id,
+                first_name="",
+                language="ru",
+                balance=0,
+                is_premium=False,
+                premium_until=None,
+                ref_count=0,
+                ref_earned=0,
+                ref_notify=False,
+                daily_bonus_last=None,
+            )
+        is_premium = bool(row["is_premium"])
+        if row["premium_until"]:
+            until = datetime.fromisoformat(row["premium_until"])
+            if until <= datetime.utcnow():
+                self._conn.execute(
+                    "UPDATE users SET is_premium = 0, premium_until = NULL WHERE user_id = ?",
+                    (user_id,),
+                )
+                self._conn.commit()
+                is_premium = False
         return UserProfile(
             user_id=user_id,
-            language=user["language"] if user else "ru",
-            balance=balance,
-            premium_until=premium["until_at"] if premium else None,
-            referrals=referrals,
-            last_bonus_at=bonus["last_claim_at"] if bonus else None,
+            first_name=row["first_name"] or "",
+            language=row["language"] or "ru",
+            balance=int(row["balance"]),
+            is_premium=is_premium,
+            premium_until=row["premium_until"],
+            ref_count=int(row["ref_count"]),
+            ref_earned=int(row["ref_earned"]),
+            ref_notify=bool(row["ref_notify"]),
+            daily_bonus_last=row["daily_bonus_last"],
         )
 
-    def list_admin_content(self, status: str = "pending") -> Iterable[sqlite3.Row]:
+    def count_users(self) -> int:
+        row = self._conn.execute("SELECT COUNT(*) AS total FROM users").fetchone()
+        return int(row["total"]) if row else 0
+
+    def count_premium_users(self) -> int:
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS total FROM users WHERE is_premium = 1"
+        ).fetchone()
+        return int(row["total"]) if row else 0
+
+    def count_content(self) -> int:
+        row = self._conn.execute("SELECT COUNT(*) AS total FROM content").fetchone()
+        return int(row["total"]) if row else 0
+
+    def list_users(self) -> Iterable[int]:
+        return (row["user_id"] for row in self._conn.execute("SELECT user_id FROM users"))
+
+    def list_pending_submissions(self) -> Iterable[sqlite3.Row]:
         return self._conn.execute(
-            "SELECT id, user_id, file_id, content_type FROM content WHERE status = ?",
-            (status,),
+            "SELECT id, user_id, type, file_id, unique_hash FROM submissions WHERE status = 'pending'"
         )
