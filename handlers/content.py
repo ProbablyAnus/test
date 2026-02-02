@@ -80,6 +80,22 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
     await callback.answer()
 
 
+async def _send_submission_notice(message: Message, text: str) -> None:
+    runtime = ensure_runtime()
+    last_notice_id = runtime.state.last_submission_notice.get(message.from_user.id)
+    if last_notice_id:
+        try:
+            await message.bot.delete_message(chat_id=message.from_user.id, message_id=last_notice_id)
+        except Exception:
+            pass
+    sent = await message.bot.send_message(
+        chat_id=message.from_user.id,
+        text=text,
+        reply_markup=back_keyboard(runtime.db.get_language(message.from_user.id)),
+    )
+    runtime.state.last_submission_notice[message.from_user.id] = sent.message_id
+
+
 @router.callback_query(F.data == CallbackData.PHOTO)
 async def handle_photo_request(callback: CallbackQuery) -> None:
     await _send_content(callback, "photo")
@@ -141,12 +157,7 @@ async def handle_photo(message: Message) -> None:
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
     count = db.count_user_submissions(message.from_user.id)
-    await replace_message(
-        message.bot,
-        message.from_user.id,
-        suggest_uploaded_text(language, count),
-        reply_markup=back_keyboard(language),
-    )
+    await _send_submission_notice(message, suggest_uploaded_text(language, count))
 
 
 @router.message(F.video)
@@ -209,12 +220,7 @@ async def handle_video(message: Message) -> None:
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
     count = db.count_user_submissions(message.from_user.id)
-    await replace_message(
-        message.bot,
-        message.from_user.id,
-        suggest_uploaded_text(language, count),
-        reply_markup=back_keyboard(language),
-    )
+    await _send_submission_notice(message, suggest_uploaded_text(language, count))
 
 
 @router.message(F.text)
@@ -271,6 +277,11 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
         db.add_content(content_type, callback.message.message_id, callback.message.video.file_unique_id)
     await callback.message.edit_caption(
         caption=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
+    )
+    await callback.bot.send_message(
+        chat_id=int(user_id),
+        text=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎",
+        reply_markup=back_to_menu_keyboard(db.get_language(int(user_id))),
     )
     await callback.answer("Начислено")
 
