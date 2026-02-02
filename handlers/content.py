@@ -91,6 +91,8 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
 
 async def _send_submission_notice(message: Message, text: str) -> None:
     runtime = ensure_runtime()
+    if not hasattr(runtime.state, "last_submission_notice"):
+        runtime.state.last_submission_notice = {}
     last_notice_id = runtime.state.last_submission_notice.get(message.from_user.id)
     if last_notice_id:
         try:
