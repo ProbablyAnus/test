@@ -10,7 +10,6 @@ from bot.runtime import ensure_runtime
 from handlers.common import delete_incoming, replace_message
 from handlers.keyboards import (
     CallbackData,
-    back_keyboard,
     back_to_menu_keyboard,
     content_moderation_keyboard,
     content_nav_keyboard,
@@ -21,6 +20,7 @@ from handlers.texts import (
     insufficient_text,
     suggest_duplicate_text,
     suggest_rejected_text,
+    suggest_short_video_text,
     suggest_uploaded_text,
 )
 
@@ -125,7 +125,7 @@ async def _send_submission_notice(message: Message, text: str) -> None:
     sent = await message.bot.send_message(
         chat_id=message.from_user.id,
         text=text,
-        reply_markup=back_keyboard(runtime.db.get_language(message.from_user.id)),
+        reply_markup=back_to_menu_keyboard(runtime.db.get_language(message.from_user.id)),
     )
     runtime.state.last_submission_notice[message.from_user.id] = sent.message_id
 
@@ -165,7 +165,7 @@ async def handle_photo(message: Message) -> None:
             message.bot,
             message.from_user.id,
             suggest_duplicate_text(language),
-            reply_markup=back_keyboard(language),
+            reply_markup=back_to_menu_keyboard(language),
         )
         return
     submission_id = db.add_submission(
@@ -180,20 +180,14 @@ async def handle_photo(message: Message) -> None:
             message.bot,
             message.from_user.id,
             suggest_rejected_text(language),
-            reply_markup=back_keyboard(language),
+            reply_markup=back_to_menu_keyboard(language),
         )
         return
-    sent = await message.bot.send_photo(
+    await message.bot.send_photo(
         chat_id=config.group_id,
         photo=photo.file_id,
         caption=f"ID: {message.from_user.id}\nТип: photo",
         reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "photo"),
-    )
-    db.add_content(
-        content_type="photo",
-        message_id=sent.message_id,
-        unique_hash=photo.file_unique_id,
-        group_id=config.group_id,
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
     count = db.count_user_submissions(message.from_user.id)
@@ -206,7 +200,6 @@ async def handle_video(message: Message) -> None:
     db = runtime.db
     config = load_config()
     video = message.video
-    await delete_incoming(message.bot, message.chat.id, message.message_id)
     if not runtime.state.awaiting_submission.get(message.from_user.id):
         return
     if not config.group_id:
@@ -225,15 +218,15 @@ async def handle_video(message: Message) -> None:
             message.bot,
             message.from_user.id,
             suggest_duplicate_text(language),
-            reply_markup=back_keyboard(language),
+            reply_markup=back_to_menu_keyboard(language),
         )
         return
     if video.duration < 30:
         await replace_message(
             message.bot,
             message.from_user.id,
-            suggest_rejected_text(language),
-            reply_markup=back_keyboard(language),
+            suggest_short_video_text(language),
+            reply_markup=back_to_menu_keyboard(language),
         )
         runtime.state.awaiting_submission[message.from_user.id] = False
         return
@@ -249,20 +242,14 @@ async def handle_video(message: Message) -> None:
             message.bot,
             message.from_user.id,
             suggest_rejected_text(language),
-            reply_markup=back_keyboard(language),
+            reply_markup=back_to_menu_keyboard(language),
         )
         return
-    sent = await message.bot.send_video(
+    await message.bot.send_video(
         chat_id=config.group_id,
         video=video.file_id,
         caption=f"ID: {message.from_user.id}\nТип: video",
         reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "video"),
-    )
-    db.add_content(
-        content_type="video",
-        message_id=sent.message_id,
-        unique_hash=video.file_unique_id,
-        group_id=config.group_id,
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
     count = db.count_user_submissions(message.from_user.id)
