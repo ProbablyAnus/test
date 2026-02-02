@@ -221,6 +221,9 @@ async def handle_text(message: Message) -> None:
 async def handle_content_approve(callback: CallbackQuery) -> None:
     if runtime is None:
         raise RuntimeError("Runtime is not initialized")
+    if callback.from_user.id not in load_config().admin_ids:
+        await callback.answer("Недостаточно прав", show_alert=True)
+        return
     db = runtime.db
     _, submission_id, user_id, content_type = callback.data.split(":")
     reward = 1 if content_type == "photo" else 3
@@ -240,6 +243,9 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
 async def handle_content_reject(callback: CallbackQuery) -> None:
     if runtime is None:
         raise RuntimeError("Runtime is not initialized")
+    if callback.from_user.id not in load_config().admin_ids:
+        await callback.answer("Недостаточно прав", show_alert=True)
+        return
     db = runtime.db
     _, submission_id, _user_id = callback.data.split(":")
     db.set_submission_status(int(submission_id), "rejected")
