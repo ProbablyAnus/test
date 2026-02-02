@@ -178,6 +178,9 @@ async def handle_suggest(callback: CallbackQuery) -> None:
 async def handle_admin(callback: CallbackQuery) -> None:
     if runtime is None:
         raise RuntimeError("Runtime is not initialized")
+    if callback.from_user.id not in load_config().admin_ids:
+        await callback.answer("Недостаточно прав", show_alert=True)
+        return
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     text = admin_text(language, db.count_users(), db.count_premium_users(), db.count_content())
@@ -314,6 +317,9 @@ async def handle_category_select(callback: CallbackQuery) -> None:
 async def handle_admin_broadcast(callback: CallbackQuery) -> None:
     if runtime is None:
         raise RuntimeError("Runtime is not initialized")
+    if callback.from_user.id not in load_config().admin_ids:
+        await callback.answer("Недостаточно прав", show_alert=True)
+        return
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     runtime.state.awaiting_broadcast[callback.from_user.id] = True
