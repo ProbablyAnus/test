@@ -177,12 +177,12 @@ def suggest_uploaded_text(language: str, count: int) -> str:
         return (
             "⏳ Content sent for review "
             f"({count})\n\n"
-            "🔹 You can keep sending content or go back to the gallery"
+            "🔹 You can keep sending content or go back to the menu"
         )
     return (
         "⏳ Контент отправлен на проверку "
         f"({count})\n\n"
-        "🔹 продолжайте отправку контента или возвращаетесь в галерею"
+        "🔹 продолжайте отправку контента или возвращаетесь в меню"
     )
 
 
@@ -195,12 +195,26 @@ def suggest_duplicate_text(language: str) -> str:
         return (
             "⛔️ Content rejected\n\n"
             "Reason: this content is already in the bot\n\n"
-            "🔹 You can keep sending content or go back to the gallery"
+            "🔹 You can keep sending content or go back to the menu"
         )
     return (
         "⛔️ Контент отклонен\n\n"
         "Причина: данный контент уже есть в боте\n\n"
-        "🔹 продолжайте отправку контента или возвращаетесь в галерею"
+        "🔹 продолжайте отправку контента или возвращаетесь в меню"
+    )
+
+
+def suggest_short_video_text(language: str) -> str:
+    if language == "en":
+        return (
+            "⛔️ Content rejected\n\n"
+            "Reason: video duration is less than 30 seconds\n\n"
+            "🔹 You can keep sending content or go back to the menu"
+        )
+    return (
+        "⛔️ Контент отклонен\n\n"
+        "Причина: длительность видео меньше 30 секунд\n\n"
+        "🔹 продолжайте отправку контента или возвращаетесь в меню"
     )
 
 

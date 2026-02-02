@@ -97,7 +97,20 @@ def back_to_menu_keyboard(language: str) -> InlineKeyboardMarkup:
 def content_moderation_keyboard(
     submission_id: int, user_id: int, content_type: str
 ) -> InlineKeyboardMarkup:
-    reward_text = "1💎" if content_type == "photo" else "3💎"
+    if content_type == "video":
+        return InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="✅",
+                        callback_data=(
+                            f"{CallbackData.CONTENT_APPROVE}:{submission_id}:{user_id}:{content_type}"
+                        ),
+                    )
+                ]
+            ]
+        )
+    reward_text = "1💎"
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
