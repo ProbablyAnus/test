@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -5,7 +6,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 
-DB_PATH = Path("/workspace/test/db/bot.sqlite3")
+DB_PATH = Path(
+    os.environ.get(
+        "BOT_DB_PATH",
+        Path(__file__).resolve().parents[1] / "db" / "bot.sqlite3",
+    )
+)
 
 
 @dataclass(frozen=True)
@@ -30,8 +36,9 @@ class BonusStatus:
 
 class Database:
     def __init__(self, db_path: Path = DB_PATH) -> None:
-        self._db_path = db_path
-        self._conn = sqlite3.connect(db_path)
+        self._db_path = Path(db_path)
+        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(self._db_path))
         self._conn.row_factory = sqlite3.Row
 
     def close(self) -> None:
