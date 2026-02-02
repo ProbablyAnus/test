@@ -95,6 +95,15 @@ async def handle_photo(message: Message) -> None:
     await delete_incoming(message.bot, message.chat.id, message.message_id)
     if not runtime.state.awaiting_submission.get(message.from_user.id):
         return
+    if not config.group_id:
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            "❌ Модерационный чат не настроен. Попробуйте позже или обратитесь к администратору.",
+            reply_markup=back_to_menu_keyboard(db.get_language(message.from_user.id)),
+        )
+        return
     submission_id = db.add_submission(
         user_id=message.from_user.id,
         content_type="photo",
@@ -136,6 +145,15 @@ async def handle_video(message: Message) -> None:
     video = message.video
     await delete_incoming(message.bot, message.chat.id, message.message_id)
     if not runtime.state.awaiting_submission.get(message.from_user.id):
+        return
+    if not config.group_id:
+        runtime.state.awaiting_submission[message.from_user.id] = False
+        await replace_message(
+            message.bot,
+            message.from_user.id,
+            "❌ Модерационный чат не настроен. Попробуйте позже или обратитесь к администратору.",
+            reply_markup=back_to_menu_keyboard(db.get_language(message.from_user.id)),
+        )
         return
     if video.duration < 30:
         language = db.get_language(message.from_user.id)
