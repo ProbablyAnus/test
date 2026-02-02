@@ -17,3 +17,13 @@ def init_runtime(db: Database, state: MessageState) -> Runtime:
     global runtime
     runtime = Runtime(db=db, state=state)
     return runtime
+
+
+def ensure_runtime() -> Runtime:
+    global runtime
+    if runtime is None:
+        db = Database()
+        db.init()
+        state = MessageState()
+        runtime = Runtime(db=db, state=state)
+    return runtime

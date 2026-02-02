@@ -6,7 +6,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from bot.config import load_config
-from bot.runtime import runtime
+from bot.runtime import ensure_runtime
 from handlers.common import delete_incoming, replace_message
 from handlers.keyboards import (
     CallbackData,
@@ -35,8 +35,7 @@ async def _delete_media_later(bot, chat_id: int, message_id: int, delay: int = 3
 
 
 async def _send_content(callback: CallbackQuery, content_type: str) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     profile = db.get_profile(callback.from_user.id)
     cost = 0 if profile.is_premium else 1 if content_type == "photo" else 2
@@ -87,8 +86,7 @@ async def handle_video_request(callback: CallbackQuery) -> None:
 
 @router.message(F.photo)
 async def handle_photo(message: Message) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     config = load_config()
     photo = message.photo[-1]
@@ -138,8 +136,7 @@ async def handle_photo(message: Message) -> None:
 
 @router.message(F.video)
 async def handle_video(message: Message) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     config = load_config()
     video = message.video
@@ -199,8 +196,7 @@ async def handle_video(message: Message) -> None:
 
 @router.message(F.text)
 async def handle_text(message: Message) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     config = load_config()
     if message.text.startswith("/"):
         await delete_incoming(message.bot, message.chat.id, message.message_id)
@@ -237,8 +233,7 @@ async def handle_text(message: Message) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.CONTENT_APPROVE}:"))
 async def handle_content_approve(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     if callback.from_user.id not in load_config().admin_ids:
         await callback.answer("Недостаточно прав", show_alert=True)
         return
@@ -259,8 +254,7 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.CONTENT_REJECT}:"))
 async def handle_content_reject(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     if callback.from_user.id not in load_config().admin_ids:
         await callback.answer("Недостаточно прав", show_alert=True)
         return

@@ -3,7 +3,7 @@ from aiogram.filters import CommandStart
 from aiogram.types import CallbackQuery, Message
 
 from bot.config import load_config
-from bot.runtime import runtime
+from bot.runtime import ensure_runtime
 from handlers.common import delete_incoming, replace_message
 from handlers.keyboards import CallbackData, language_keyboard, main_menu_keyboard
 from handlers.texts import main_menu_text, start_text
@@ -14,8 +14,7 @@ router = Router()
 
 @router.message(CommandStart())
 async def handle_start(message: Message) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     db.ensure_user(message.from_user.id, message.from_user.first_name)
     payload = message.text.split(maxsplit=1)
@@ -34,8 +33,7 @@ async def handle_start(message: Message) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.LANG}:"))
 async def handle_language(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     language = callback.data.split(":", maxsplit=1)[1]
     db.set_language(callback.from_user.id, language)

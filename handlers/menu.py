@@ -4,7 +4,7 @@ from aiogram import F, Router
 from aiogram.types import CallbackQuery
 
 from bot.config import load_config
-from bot.runtime import runtime
+from bot.runtime import ensure_runtime
 from handlers.keyboards import (
     CallbackData,
     admin_keyboard,
@@ -37,8 +37,7 @@ router = Router()
 
 
 async def _render_main_menu(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     config = load_config()
     profile = db.get_profile(callback.from_user.id)
@@ -51,8 +50,7 @@ async def _render_main_menu(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.BACK)
 async def handle_back(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     runtime.state.awaiting_submission.pop(callback.from_user.id, None)
     runtime.state.awaiting_broadcast.pop(callback.from_user.id, None)
     await _render_main_menu(callback)
@@ -67,8 +65,7 @@ async def handle_back_menu(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.PROFILE)
 async def handle_profile(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     profile = runtime.db.get_profile(callback.from_user.id)
     text = profile_text(
         profile.language,
@@ -89,8 +86,7 @@ async def handle_profile(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.TOPUP)
 async def handle_topup(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     balance = db.get_balance(callback.from_user.id)
@@ -101,8 +97,7 @@ async def handle_topup(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.PREMIUM)
 async def handle_premium(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     config = load_config()
     language = db.get_language(callback.from_user.id)
@@ -116,8 +111,7 @@ async def handle_premium(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.REFERRAL)
 async def handle_referral(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     link = f"https://t.me/{callback.bot.username}?start={callback.from_user.id}"
@@ -129,8 +123,7 @@ async def handle_referral(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.BONUS)
 async def handle_bonus(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     status = db.get_bonus_status(callback.from_user.id)
@@ -163,8 +156,7 @@ async def handle_bonus(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.SUGGEST)
 async def handle_suggest(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     runtime.state.awaiting_submission[callback.from_user.id] = True
@@ -176,8 +168,7 @@ async def handle_suggest(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.ADMIN)
 async def handle_admin(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     if callback.from_user.id not in load_config().admin_ids:
         await callback.answer("Недостаточно прав", show_alert=True)
         return
@@ -190,8 +181,7 @@ async def handle_admin(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.REF_NOTIFY)
 async def handle_ref_notify(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     enabled = db.toggle_ref_notify(callback.from_user.id)
     await callback.answer("✅")
@@ -204,8 +194,7 @@ async def handle_ref_notify(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.LANGUAGE_TOGGLE)
 async def handle_language_toggle(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     profile = db.get_profile(callback.from_user.id)
     new_language = "en" if profile.language == "ru" else "ru"
@@ -229,8 +218,7 @@ async def handle_language_toggle(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.TOPUP_AMOUNT}:"))
 async def handle_topup_amount(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     config = load_config()
     language = db.get_language(callback.from_user.id)
@@ -245,8 +233,7 @@ async def handle_topup_amount(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.TOPUP_PAY}:"))
 async def handle_topup_pay(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     language = runtime.db.get_language(callback.from_user.id)
     message = "Payment flow is not configured." if language == "en" else "Оплата пока не настроена."
     await callback.answer(message, show_alert=True)
@@ -254,8 +241,7 @@ async def handle_topup_pay(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.PREMIUM_BUY}:"))
 async def handle_premium_buy(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     language = db.get_language(callback.from_user.id)
     days = int(callback.data.split(":")[1])
@@ -278,8 +264,7 @@ async def handle_premium_buy(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.CATEGORY)
 async def handle_category(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     db = runtime.db
     config = load_config()
     profile = db.get_profile(callback.from_user.id)
@@ -301,8 +286,7 @@ async def handle_category(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith(f"{CallbackData.CATEGORY_SELECT}:"))
 async def handle_category_select(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     category_id = int(callback.data.split(":")[1])
     runtime.state.selected_category[callback.from_user.id] = category_id
     language = runtime.db.get_language(callback.from_user.id)
@@ -315,8 +299,7 @@ async def handle_category_select(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == CallbackData.ADMIN_BROADCAST)
 async def handle_admin_broadcast(callback: CallbackQuery) -> None:
-    if runtime is None:
-        raise RuntimeError("Runtime is not initialized")
+    runtime = ensure_runtime()
     if callback.from_user.id not in load_config().admin_ids:
         await callback.answer("Недостаточно прав", show_alert=True)
         return
