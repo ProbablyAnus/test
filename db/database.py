@@ -78,7 +78,8 @@ class Database:
                 file_id TEXT NOT NULL,
                 message_id INTEGER,
                 unique_hash TEXT UNIQUE,
-                category_id INTEGER
+                category_id INTEGER,
+                group_id INTEGER
             )
             """
         )
@@ -92,6 +93,19 @@ class Database:
                 unique_hash TEXT UNIQUE,
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at TEXT NOT NULL
+            )
+            """
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS content_views (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                content_id INTEGER NOT NULL,
+                content_type TEXT NOT NULL,
+                category_id INTEGER,
+                created_at TEXT NOT NULL,
+                UNIQUE(user_id, content_id)
             )
             """
         )
@@ -109,11 +123,20 @@ class Database:
         self._ensure_column("content", "message_id", "message_id INTEGER")
         self._ensure_column("content", "unique_hash", "unique_hash TEXT")
         self._ensure_column("content", "category_id", "category_id INTEGER")
+        self._ensure_column("content", "group_id", "group_id INTEGER")
         self._conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS content_unique_hash ON content(unique_hash)"
         )
         self._conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS submissions_unique_hash ON submissions(unique_hash)"
+        )
+        self._conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS content_views_user_content "
+            "ON content_views(user_id, content_id)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS content_views_user_type "
+            "ON content_views(user_id, content_type, category_id)"
         )
         self._conn.commit()
 
@@ -276,13 +299,97 @@ class Database:
         )
         self._conn.commit()
 
-    def add_content(self, content_type: str, message_id: int, unique_hash: str) -> None:
+    def add_content(
+        self,
+        content_type: str,
+        message_id: int,
+        unique_hash: str,
+        group_id: int | None,
+    ) -> None:
         self._conn.execute(
-            "INSERT OR IGNORE INTO content (type, file_id, message_id, unique_hash) "
-            "VALUES (?, ?, ?, ?)",
-            (content_type, "", message_id, unique_hash),
+            "INSERT OR IGNORE INTO content (type, file_id, message_id, unique_hash, group_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (content_type, "", message_id, unique_hash, group_id),
         )
         self._conn.commit()
+
+    def add_content_view(
+        self,
+        user_id: int,
+        content_id: int,
+        content_type: str,
+        category_id: int | None,
+    ) -> None:
+        now = datetime.utcnow().isoformat()
+        self._conn.execute(
+            "INSERT OR IGNORE INTO content_views (user_id, content_id, content_type, category_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, content_id, content_type, category_id, now),
+        )
+        self._conn.commit()
+
+    def clear_content_views(
+        self,
+        user_id: int,
+        content_type: str,
+        category_id: int | None,
+    ) -> None:
+        if category_id is None:
+            self._conn.execute(
+                "DELETE FROM content_views WHERE user_id = ? AND content_type = ?",
+                (user_id, content_type),
+            )
+        else:
+            self._conn.execute(
+                "DELETE FROM content_views WHERE user_id = ? AND content_type = ? AND category_id = ?",
+                (user_id, content_type, category_id),
+            )
+        self._conn.commit()
+
+    def get_random_content_for_user(
+        self,
+        user_id: int,
+        content_type: str,
+        category_id: int | None,
+        group_id: int | None,
+    ) -> sqlite3.Row | None:
+        row = self._conn.execute(
+            """
+            SELECT content.id, content.message_id
+            FROM content
+            LEFT JOIN content_views
+                ON content_views.content_id = content.id
+                AND content_views.user_id = ?
+            WHERE content.type = ?
+                AND content.message_id IS NOT NULL
+                AND (? IS NULL OR content.category_id = ?)
+                AND (? IS NULL OR content.group_id IS NULL OR content.group_id = ?)
+                AND content_views.content_id IS NULL
+            ORDER BY RANDOM()
+            LIMIT 1
+            """,
+            (user_id, content_type, category_id, category_id, group_id, group_id),
+        ).fetchone()
+        if row:
+            return row
+        self.clear_content_views(user_id, content_type, category_id)
+        return self._conn.execute(
+            """
+            SELECT content.id, content.message_id
+            FROM content
+            LEFT JOIN content_views
+                ON content_views.content_id = content.id
+                AND content_views.user_id = ?
+            WHERE content.type = ?
+                AND content.message_id IS NOT NULL
+                AND (? IS NULL OR content.category_id = ?)
+                AND (? IS NULL OR content.group_id IS NULL OR content.group_id = ?)
+                AND content_views.content_id IS NULL
+            ORDER BY RANDOM()
+            LIMIT 1
+            """,
+            (user_id, content_type, category_id, category_id, group_id, group_id),
+        ).fetchone()
 
     def get_random_content(
         self,
