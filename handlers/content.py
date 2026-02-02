@@ -106,7 +106,9 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         category_id,
     )
     if not profile.is_premium:
-        asyncio.create_task(_delete_media_later(callback.bot, sent.chat.id, sent.message_id))
+        asyncio.create_task(
+            _delete_media_later(callback.bot, callback.from_user.id, sent.message_id)
+        )
     await callback.answer()
 
 
