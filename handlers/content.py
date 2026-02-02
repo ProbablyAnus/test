@@ -181,11 +181,17 @@ async def handle_photo(message: Message) -> None:
             reply_markup=back_keyboard(language),
         )
         return
-    await message.bot.send_photo(
+    sent = await message.bot.send_photo(
         chat_id=config.group_id,
         photo=photo.file_id,
         caption=f"ID: {message.from_user.id}\nТип: photo",
         reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "photo"),
+    )
+    db.add_content(
+        content_type="photo",
+        message_id=sent.message_id,
+        unique_hash=photo.file_unique_id,
+        group_id=config.group_id,
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
     count = db.count_user_submissions(message.from_user.id)
@@ -244,11 +250,17 @@ async def handle_video(message: Message) -> None:
             reply_markup=back_keyboard(language),
         )
         return
-    await message.bot.send_video(
+    sent = await message.bot.send_video(
         chat_id=config.group_id,
         video=video.file_id,
         caption=f"ID: {message.from_user.id}\nТип: video",
         reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "video"),
+    )
+    db.add_content(
+        content_type="video",
+        message_id=sent.message_id,
+        unique_hash=video.file_unique_id,
+        group_id=config.group_id,
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
     count = db.count_user_submissions(message.from_user.id)
