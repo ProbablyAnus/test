@@ -99,6 +99,13 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         message_id=content["message_id"],
         reply_markup=content_nav_keyboard(profile.language, content_type),
     )
+    if sent.caption:
+        await callback.bot.edit_message_caption(
+            chat_id=callback.from_user.id,
+            message_id=sent.message_id,
+            caption="",
+            reply_markup=content_nav_keyboard(profile.language, content_type),
+        )
     db.add_content_view(
         callback.from_user.id,
         content["id"],
@@ -186,7 +193,6 @@ async def handle_photo(message: Message) -> None:
     await message.bot.send_photo(
         chat_id=config.group_id,
         photo=photo.file_id,
-        caption=f"ID: {message.from_user.id}\nТип: photo",
         reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "photo"),
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
@@ -248,7 +254,6 @@ async def handle_video(message: Message) -> None:
     await message.bot.send_video(
         chat_id=config.group_id,
         video=video.file_id,
-        caption=f"ID: {message.from_user.id}\nТип: video",
         reply_markup=content_moderation_keyboard(submission_id, message.from_user.id, "video"),
     )
     runtime.state.awaiting_submission[message.from_user.id] = False
@@ -322,11 +327,6 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
     status_text = f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
     if callback.message.photo or callback.message.video:
         await callback.message.edit_reply_markup(reply_markup=None)
-        await callback.bot.send_message(
-            chat_id=callback.message.chat.id,
-            text=status_text,
-            reply_to_message_id=callback.message.message_id,
-        )
     else:
         await callback.message.edit_text(status_text)
     await callback.bot.send_message(
