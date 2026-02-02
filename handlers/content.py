@@ -318,12 +318,19 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
             callback.message.video.file_unique_id,
             config.group_id,
         )
-    await callback.message.edit_caption(
-        caption=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
-    )
+    status_text = f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
+    if callback.message.photo or callback.message.video:
+        await callback.message.edit_reply_markup(reply_markup=None)
+        await callback.bot.send_message(
+            chat_id=callback.message.chat.id,
+            text=status_text,
+            reply_to_message_id=callback.message.message_id,
+        )
+    else:
+        await callback.message.edit_text(status_text)
     await callback.bot.send_message(
         chat_id=int(user_id),
-        text=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎",
+        text=status_text,
         reply_markup=back_to_menu_keyboard(db.get_language(int(user_id))),
     )
     await callback.answer("Начислено")
