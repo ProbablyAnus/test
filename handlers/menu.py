@@ -149,6 +149,7 @@ async def handle_referral(callback: CallbackQuery) -> None:
 async def handle_bonus(callback: CallbackQuery) -> None:
     runtime = ensure_runtime()
     db = runtime.db
+    db.ensure_user(callback.from_user.id, callback.from_user.first_name)
     language = db.get_language(callback.from_user.id)
     status = db.get_bonus_status(callback.from_user.id)
     if not status.can_claim:
@@ -299,9 +300,11 @@ async def handle_category(callback: CallbackQuery) -> None:
         await callback.answer()
         return
     config = load_config()
+    selected_category = runtime.state.selected_category.get(callback.from_user.id)
+    selected_name = config.categories.get(selected_category) if selected_category else None
     await callback.message.edit_text(
-        category_text(profile.language, False),
-        reply_markup=category_keyboard(profile.language, config.categories),
+        category_text(profile.language, False, selected_name),
+        reply_markup=category_keyboard(profile.language, config.categories, selected_category),
     )
     await callback.answer()
 
@@ -309,12 +312,26 @@ async def handle_category(callback: CallbackQuery) -> None:
 @router.callback_query(F.data.startswith(f"{CallbackData.CATEGORY_SELECT}:"))
 async def handle_category_select(callback: CallbackQuery) -> None:
     runtime = ensure_runtime()
+    config = load_config()
     category_id = int(callback.data.split(":")[1])
     runtime.state.selected_category[callback.from_user.id] = category_id
     language = runtime.db.get_language(callback.from_user.id)
     await callback.message.edit_text(
-        category_text(language, True),
-        reply_markup=back_keyboard(language),
+        category_text(language, True, config.categories.get(category_id)),
+        reply_markup=category_keyboard(language, config.categories, category_id),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == CallbackData.CATEGORY_RESET)
+async def handle_category_reset(callback: CallbackQuery) -> None:
+    runtime = ensure_runtime()
+    config = load_config()
+    runtime.state.selected_category.pop(callback.from_user.id, None)
+    language = runtime.db.get_language(callback.from_user.id)
+    await callback.message.edit_text(
+        category_text(language, False),
+        reply_markup=category_keyboard(language, config.categories, None),
     )
     await callback.answer()
 

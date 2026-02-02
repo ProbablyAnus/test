@@ -63,6 +63,27 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         category_id,
         config.group_id,
     )
+    if not content and category_id is not None:
+        content = db.get_random_content_for_user(
+            callback.from_user.id,
+            content_type,
+            None,
+            config.group_id,
+        )
+    if not content and config.group_id:
+        content = db.get_random_content_for_user(
+            callback.from_user.id,
+            content_type,
+            category_id,
+            None,
+        )
+    if not content and category_id is not None and config.group_id:
+        content = db.get_random_content_for_user(
+            callback.from_user.id,
+            content_type,
+            None,
+            None,
+        )
     if not content:
         await callback.message.edit_text(
             content_unavailable_text(profile.language),
