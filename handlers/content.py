@@ -57,8 +57,12 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         await callback.answer()
         return
     category_id = runtime.state.selected_category.get(callback.from_user.id)
-    last_sent = runtime.state.last_sent_content.get((callback.from_user.id, content_type))
-    content = db.get_random_content(content_type, category_id, exclude_message_id=last_sent)
+    content = db.get_random_content_for_user(
+        callback.from_user.id,
+        content_type,
+        category_id,
+        config.group_id,
+    )
     if not content:
         await callback.message.edit_text(
             content_unavailable_text(profile.language),
@@ -74,7 +78,12 @@ async def _send_content(callback: CallbackQuery, content_type: str) -> None:
         message_id=content["message_id"],
         reply_markup=content_nav_keyboard(profile.language, content_type),
     )
-    runtime.state.last_sent_content[(callback.from_user.id, content_type)] = content["message_id"]
+    db.add_content_view(
+        callback.from_user.id,
+        content["id"],
+        content_type,
+        category_id,
+    )
     if not profile.is_premium:
         asyncio.create_task(_delete_media_later(callback.bot, sent.chat.id, sent.message_id))
     await callback.answer()
@@ -266,15 +275,26 @@ async def handle_content_approve(callback: CallbackQuery) -> None:
     if callback.from_user.id not in load_config().admin_ids:
         await callback.answer("Недостаточно прав", show_alert=True)
         return
+    config = load_config()
     db = runtime.db
     _, submission_id, user_id, content_type = callback.data.split(":")
     reward = 1 if content_type == "photo" else 3
     db.set_submission_status(int(submission_id), "approved")
     new_balance = db.update_balance(int(user_id), reward)
     if callback.message.photo:
-        db.add_content(content_type, callback.message.message_id, callback.message.photo[-1].file_unique_id)
+        db.add_content(
+            content_type,
+            callback.message.message_id,
+            callback.message.photo[-1].file_unique_id,
+            config.group_id,
+        )
     if callback.message.video:
-        db.add_content(content_type, callback.message.message_id, callback.message.video.file_unique_id)
+        db.add_content(
+            content_type,
+            callback.message.message_id,
+            callback.message.video.file_unique_id,
+            config.group_id,
+        )
     await callback.message.edit_caption(
         caption=f"Контент принят. Начислено {reward} 💎. Баланс: {new_balance} 💎"
     )
