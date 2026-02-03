@@ -370,26 +370,7 @@ class Database:
             """,
             (user_id, content_type, category_id, category_id, group_id, group_id),
         ).fetchone()
-        if row:
-            return row
-        self.clear_content_views(user_id, content_type, category_id)
-        return self._conn.execute(
-            """
-            SELECT content.id, content.message_id
-            FROM content
-            LEFT JOIN content_views
-                ON content_views.content_id = content.id
-                AND content_views.user_id = ?
-            WHERE content.type = ?
-                AND content.message_id IS NOT NULL
-                AND (? IS NULL OR content.category_id = ?)
-                AND (? IS NULL OR content.group_id IS NULL OR content.group_id = ?)
-                AND content_views.content_id IS NULL
-            ORDER BY RANDOM()
-            LIMIT 1
-            """,
-            (user_id, content_type, category_id, category_id, group_id, group_id),
-        ).fetchone()
+        return row
 
     def get_random_content(
         self,
